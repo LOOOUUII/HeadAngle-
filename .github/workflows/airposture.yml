@@ -1,0 +1,53 @@
+name: AirPosture IPA
+"on":
+  push:
+    branches: [main]
+    paths: ['.github/workflows/airposture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    if: github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: allenv0/AirPosture
+          ref: 31780ce1968fd2a8bc117eff29a470b701ebc2dc
+          persist-credentials: false
+          lfs: true
+      - name: Originalprojekt vorbereiten
+        run: |
+          test "$(git rev-parse HEAD)" = 31780ce1968fd2a8bc117eff29a470b701ebc2dc
+          # Upstream omits the optional Firebase plist. Remove its stale project references.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('AirPosture.xcodeproj/project.pbxproj')
+          if not Path('AirPostureApp/GoogleService-Info.plist').exists():
+              lines = p.read_text().splitlines(keepends=True)
+              p.write_text(''.join(line for line in lines if '/* GoogleService-Info.plist' not in line))
+          PY
+          plutil -lint AirPosture.xcodeproj/project.pbxproj
+      - name: iPhone-App und Live Activity bauen
+        run: |
+          xcodebuild -project AirPosture.xcodeproj -scheme AirPosture -configuration Release -destination 'generic/platform=iOS' -sdk iphoneos -derivedDataPath "$RUNNER_TEMP/products" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+      - name: IPA packen und prüfen
+        run: |
+          set -eu
+          mkdir Payload
+          ditto "$RUNNER_TEMP/products/Build/Products/Release-iphoneos/AirPosture.app" Payload/AirPosture.app
+          cp LICENSE Payload/AirPosture.app/AirPosture-LICENSE.txt
+          app=Payload/AirPosture.app
+          test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
+          lipo "$app/$(plutil -extract CFBundleExecutable raw "$app/Info.plist")" -verify_arch arm64
+          test -d "$app/PlugIns/AirPostureLiveActivity.appex"
+          ditto -c -k --norsrc --keepParent Payload AirPosture.ipa
+          unzip -tq AirPosture.ipa
+          shasum -a 256 AirPosture.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirPosture-unsigned
+          path: AirPosture.ipa
+          if-no-files-found: error
