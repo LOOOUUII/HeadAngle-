@@ -296,7 +296,7 @@ jobs:
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/HeadAngle.app Payload/
           plutil -lint Payload/HeadAngle.app/Info.plist
-          lipo -verify_arch arm64 Payload/HeadAngle.app/HeadAngle
+          lipo Payload/HeadAngle.app/HeadAngle -verify_arch arm64
           ditto -c -k --norsrc --keepParent Payload HeadAngle.ipa
           unzip -tq HeadAngle.ipa
           unzip -Z1 HeadAngle.ipa | grep -Fx 'Payload/HeadAngle.app/HeadAngle'
